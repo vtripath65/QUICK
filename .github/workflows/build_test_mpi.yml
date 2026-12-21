@@ -18,6 +18,9 @@ concurrency:
   group: pr-${{ github.event.pull_request.number }}-mpi
   cancel-in-progress: true
 
+env:
+  UCX_TLS: tcp,self,sm
+
 jobs:
   build-and-test-mpi-legacy-configure-make:
     strategy:
@@ -112,11 +115,13 @@ jobs:
             mpi-install: 'mpich libmpich-dev'
             hdf5-install: ''
             hdf5-restart-support: FALSE
+
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} - ${{ matrix.mpi-type }} - Legacy - ${{ matrix.compiler-type }} - ${{ matrix.compiler-version }}
     steps:
       - name: 'Checkout Repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: 'Install Dependencies for MPI Version'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -148,6 +153,7 @@ jobs:
             fi
             sudo apt-get clean
           fi
+
       - name: 'Log Softare Environment Configuration'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -166,6 +172,7 @@ jobs:
             echo "MPI version:"
             mpirun --version
           fi
+
       - name: 'Setup Environment Variables for Running Tests'
         run: |
           echo "QUICK_BASIS=$PWD/install/basis" >> "$GITHUB_ENV"
@@ -188,6 +195,7 @@ jobs:
             echo "MPICH_CXX=${{ matrix.cxx-compiler }}" >> "$GITHUB_ENV"
             echo "MPICH_FC=${{ matrix.fortran-compiler }}" >> "$GITHUB_ENV"
           fi
+
       - name: 'Configure MPI Version'
         run: |
           if [ ${{ matrix.hdf5-restart-support }} == TRUE ]; then
@@ -197,30 +205,31 @@ jobs:
             ./configure --mpi --enablef --shared --verbose --prefix $PWD/install \
               ${{ matrix.compiler-type }}
           fi
+
       - name: 'Build and Install MPI Version Using 2 Jobs'
         run: |
           make -j2 all install
+
       - name: 'Run Tests for MPI Version (Make) Using 2 MPI Processes'
+        id: run_tests
         run: |
           make fulltest
+
       - name: 'Upload Test Artifacts for MPI Version'
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure() && steps.run_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
         with:
           name: mpi-legacy-configure-make-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}-${{ matrix.mpi-type }}
           path: |
             ${{ github.workspace }}/install/runtest.log
             ${{ github.workspace }}/install/runtest-verbose.log
+            ${{ github.workspace }}/install/.quick.*.runtest.log
+            ${{ github.workspace }}/install/.quick.*.runtest-verbose.log
             ${{ github.workspace }}/install/test/runs/mpi
+          include-hidden-files: true
           retention-days: 3
           compression-level: 6
-      - name: 'Download Test Artifacts for MPI Version'
-        uses: actions/download-artifact@v4
-        with:
-          name: mpi-legacy-configure-make-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}-${{ matrix.mpi-type }}
-      - name: 'Display Artifacts'
-        run: |
-          ls -R
+
   build-and-test-mpi-cmake:
     strategy:
       fail-fast: false
@@ -456,11 +465,13 @@ jobs:
             hdf5-restart-support: TRUE
             python-version: '3.13'
             numpy-version: '2.2'
+
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} - ${{ matrix.mpi-type }} - CMake - ${{ matrix.compiler-type }} - ${{ matrix.compiler-version }}
     steps:
       - name: 'Checkout Repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: 'Setup Environment Variables for Building and Running Tests'
         run: |
           echo "QUICK_BASIS=$PWD/install/basis" >> "$GITHUB_ENV"
@@ -500,6 +511,7 @@ jobs:
                 echo "PATH=$(brew --prefix)/bin:$(brew --prefix)/opt/llvm@${{ matrix.compiler-version }}/bin:$PATH" >> "$GITHUB_ENV"
               fi
           fi
+
       - name: 'Install Dependencies for MPI Version'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -563,6 +575,7 @@ jobs:
               fi
             fi
           fi
+
       - name: 'Log Software Environment Configuration'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -618,6 +631,7 @@ jobs:
           python3 -m pip install "numpy==${{ matrix.numpy-version }}.*" meson ninja pytest
           # mpi4py must use the same MPI library as libquick_mpi, so build it from source
           MPICC=$(which mpicc) python3 -m pip install --no-binary=mpi4py mpi4py
+
       - name: 'Configure MPI Version'
         run: |
           mkdir build
@@ -638,6 +652,7 @@ jobs:
               -DMPI=TRUE -DENABLEF=TRUE -DHDF5=${{ matrix.hdf5-restart-support }} \
               -DCMAKE_INSTALL_PREFIX=$PWD/../install $PYQUICK
           fi
+
       - name: 'Build and Install MPI Version Using 2 Jobs'
         run: |
           if [ ${{ matrix.compiler-type }} == 'INTELLLVM' ]; then
@@ -646,28 +661,28 @@ jobs:
           cd build
           cmake --build . --parallel 2 --verbose
           cmake --install .
+
       - name: 'Run Tests for MPI Version Using 2 MPI Processes'
+        id: run_tests
         run: |
           if [ ${{ matrix.compiler-type }} == 'INTELLLVM' ]; then
             source /opt/intel/oneapi/setvars.sh
+            export FI_PROVIDER=tcp
           fi
           cd install
           ./runtest --mpi --full
+
       - name: 'Upload Test Artifacts for MPI Version'
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure() && steps.run_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
         with:
           name: mpi-cmake-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}-${{ matrix.mpi-type }}
           path: |
             ${{ github.workspace }}/install/runtest.log
             ${{ github.workspace }}/install/runtest-verbose.log
+            ${{ github.workspace }}/install/.quick.*.runtest.log
+            ${{ github.workspace }}/install/.quick.*.runtest-verbose.log
             ${{ github.workspace }}/install/test/runs/mpi
+          include-hidden-files: true
           retention-days: 3
           compression-level: 6
-      - name: 'Download Test Artifacts for MPI Version'
-        uses: actions/download-artifact@v4
-        with:
-          name: mpi-cmake-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}-${{ matrix.mpi-type }}
-      - name: 'Display Artifacts'
-        run: |
-          ls -R

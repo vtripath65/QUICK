@@ -78,11 +78,13 @@ jobs:
             compiler-install: 'gcc-14 g++-14 gfortran-14'
             hdf5-install: ''
             hdf5-restart-support: FALSE
+
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} - Serial - Legacy - ${{ matrix.compiler-type }} - ${{ matrix.compiler-version }}
     steps:
       - name: 'Checkout Repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: 'Install Dependencies for Serial Version'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -112,6 +114,7 @@ jobs:
             fi
             sudo apt-get clean
           fi
+
       - name: 'Log Softare Environment Configuration'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -129,6 +132,7 @@ jobs:
             echo "GNU Parallel version:"
             parallel --version
           fi
+
       - name: 'Setup Environment Variables for Building and Running Tests'
         run: |
           echo "QUICK_BASIS=$PWD/install/basis" >> "$GITHUB_ENV"
@@ -142,6 +146,7 @@ jobs:
           if [ ${{ matrix.hdf5-restart-support }} == TRUE ]; then
             echo "HDF5_FORTRAN_MOD_DIR=/usr/include/hdf5/serial" >> "$GITHUB_ENV"
           fi
+
       - name: 'Configure Serial Version'
         run: |
           if [ ${{ matrix.hdf5-restart-support }} == TRUE ]; then
@@ -151,30 +156,31 @@ jobs:
             ./configure --serial --enablef --shared --verbose --prefix $PWD/install \
               ${{ matrix.compiler-type }}
           fi
+
       - name: 'Build and Install Serial Version Using 2 Jobs'
         run: |
           make -j2 all install
+
       - name: 'Run Tests for Serial Version (Make)'
+        id: run_tests
         run: |
           make fulltest
+
       - name: 'Upload Test Artifacts for Serial Version'
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure() && steps.run_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
         with:
           name: serial-legacy-configure-make-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}
           path: |
             ${{ github.workspace }}/install/runtest.log
             ${{ github.workspace }}/install/runtest-verbose.log
+            ${{ github.workspace }}/install/.quick.*.runtest.log
+            ${{ github.workspace }}/install/.quick.*.runtest-verbose.log
             ${{ github.workspace }}/install/test/runs/serial
+          include-hidden-files: true
           retention-days: 3
           compression-level: 6
-      - name: 'Download Test Artifacts for Serial Version'
-        uses: actions/download-artifact@v4
-        with:
-          name: serial-legacy-configure-make-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}
-      - name: 'Display Artifacts'
-        run: |
-          ls -R
+
   build-and-test-serial-cmake:
     strategy:
       fail-fast: false
@@ -361,11 +367,13 @@ jobs:
             hdf5-restart-support: TRUE
             python-version: '3.13'
             numpy-version: '2.2'
+
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} - Serial - CMake - ${{ matrix.compiler-type }} - ${{ matrix.compiler-version }}
     steps:
       - name: 'Checkout Repository'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+
       - name: 'Setup Environment Variables for Building and Running Tests'
         run: |
           echo "QUICK_BASIS=$PWD/install/basis" >> "$GITHUB_ENV"
@@ -396,6 +404,7 @@ jobs:
               echo "PATH=$(brew --prefix)/bin:$(brew --prefix)/opt/llvm@${{ matrix.compiler-version }}/bin:$PATH" >> "$GITHUB_ENV"
             fi
           fi
+
       - name: 'Install Dependencies for Serial Version'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -457,6 +466,7 @@ jobs:
               fi
             fi
           fi
+
       - name: 'Log Software Environment Configuration'
         run: |
           if [ "$RUNNER_OS" == "Linux" ]; then
@@ -509,6 +519,7 @@ jobs:
         if: matrix.python-version
         run: |
           python3 -m pip install "numpy==${{ matrix.numpy-version }}.*" meson ninja pytest
+
       - name: 'Configure Serial Version'
         run: |
           mkdir build
@@ -529,6 +540,7 @@ jobs:
               -DENABLEF=TRUE -DHDF5=${{ matrix.hdf5-restart-support }} \
               -DCMAKE_INSTALL_PREFIX=$PWD/../install $PYQUICK
           fi
+
       - name: 'Build and Install Serial Version Using 2 Jobs'
         run: |
           if [ ${{ matrix.compiler-type }} == 'INTELLLVM' ]; then
@@ -537,28 +549,27 @@ jobs:
           cd build
           cmake --build . --parallel 2 --verbose
           cmake --install .
+
       - name: 'Run Tests for Serial Version'
+        id: run_tests
         run: |
           if [ ${{ matrix.compiler-type }} == 'INTELLLVM' ]; then
             source /opt/intel/oneapi/setvars.sh
           fi
           cd install
           ./runtest --serial --full
+
       - name: 'Upload Test Artifacts for Serial Version'
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: failure() && steps.run_tests.outcome == 'failure'
+        uses: actions/upload-artifact@v7
         with:
           name: serial-cmake-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}
           path: |
             ${{ github.workspace }}/install/runtest.log
             ${{ github.workspace }}/install/runtest-verbose.log
+            ${{ github.workspace }}/install/.quick.*.runtest.log
+            ${{ github.workspace }}/install/.quick.*.runtest-verbose.log
             ${{ github.workspace }}/install/test/runs/serial
+          include-hidden-files: true
           retention-days: 3
           compression-level: 6
-      - name: 'Download Test Artifacts for Serial Version'
-        uses: actions/download-artifact@v4
-        with:
-          name: serial-cmake-tests-${{ matrix.os }}-${{ matrix.compiler-type }}-${{ matrix.compiler-version }}
-      - name: 'Display Artifacts'
-        run: |
-          ls -R
